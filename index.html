@@ -837,7 +837,11 @@
     return slug || ("agent" + Date.now().toString(36));
   }
   function paintInvite(){
-    var name = $("invName").value.trim() || "뮤즈";
+    var name = $("invName").value.trim();
+    if (!name){
+      $("invPreview").textContent = "이름을 입력하면 초대 프롬프트가 만들어집니다. 역할까지 넣으면 프롬프트에 함께 들어갑니다.";
+      return;
+    }
     var role = $("invRole").value.trim();
     $("invPreview").textContent = buildPrompt(name, role, invId());
   }
