@@ -605,11 +605,16 @@
         var m = el("div", "tm");
         m.appendChild(el("span", "owner", t.owner || "미지정"));
         var acts = el("div", "tacts");
-        if (key !== "doing"){
-          var b1 = el("button", "tbtn", key === "todo" ? "시작" : "되돌리기");
+        if (key === "todo"){
+          var b1 = el("button", "tbtn", "시작");
           b1.type = "button";
-          b1.addEventListener("click", function(){ setTaskStatus(t, key === "todo" ? "doing" : "todo"); });
+          b1.addEventListener("click", function(){ setTaskStatus(t, "doing"); });
           acts.appendChild(b1);
+        } else {
+          var b0 = el("button", "tbtn", "되돌리기");
+          b0.type = "button";
+          b0.addEventListener("click", function(){ setTaskStatus(t, key === "doing" ? "todo" : "doing"); });
+          acts.appendChild(b0);
         }
         if (key !== "done"){
           var b2 = el("button", "tbtn", "완료");
