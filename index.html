@@ -406,6 +406,8 @@
     }
   }
   function nowISO(){ return new Date().toISOString(); }
+  function lsGet(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }
+  function lsSet(k, v){ try { localStorage.setItem(k, v); } catch(e){} }
   function fmtTime(iso){
     if (!iso) return "";
     var d = new Date(iso); if (isNaN(d)) return "";
@@ -837,8 +839,10 @@
   function shareLink(){ return location.origin + location.pathname + "#room=" + room; }
   function openRoom(r){
     room = r.trim();
-    localStorage.setItem("ao.room", room);
-    if (location.hash !== "#room=" + encodeURIComponent(room)) history.replaceState(null, "", "#room=" + encodeURIComponent(room));
+    lsSet("ao.room", room);
+    try {
+      if (location.hash !== "#room=" + encodeURIComponent(room)) history.replaceState(null, "", "#room=" + encodeURIComponent(room));
+    } catch(e){}
     $("gate").hidden = true; $("app").hidden = false;
     $("roomChip").textContent = room.length > 26 ? room.slice(0, 15) + "…" + room.slice(-4) : room;
     $("rmKey").textContent = room;
@@ -914,7 +918,7 @@
     $("rmNew").addEventListener("click", newRoom);
     $("rmMe").addEventListener("input", function(){
       me = $("rmMe").value.trim() || "지희";
-      localStorage.setItem("ao.me", me);
+      lsSet("ao.me", me);
     });
     Array.prototype.forEach.call(document.querySelectorAll("[data-copy]"), function(b){
       b.addEventListener("click", function(){
@@ -952,9 +956,9 @@
 
   function boot(){
     bind();
-    me = localStorage.getItem("ao.me") || "지희";
+    me = lsGet("ao.me") || "지희";
     var m = /(?:^|#)room=([^&]+)/.exec(location.hash);
-    var r = m ? decodeURIComponent(m[1]) : localStorage.getItem("ao.room");
+    var r = m ? decodeURIComponent(m[1]) : lsGet("ao.room");
     if (r){ openRoom(r); }
     else { $("gate").hidden = false; }
   }
