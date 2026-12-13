@@ -632,6 +632,7 @@
     var tl = $("timeline");
     var nearBottom = tl.scrollHeight - tl.scrollTop - tl.clientHeight < 90;
     var list = Object.keys(msgs).map(function(k){ return Object.assign({ _k: k }, msgs[k]); })
+      .filter(function(m){ return m && (m.text || (Array.isArray(m.data) && m.data.length)); })
       .sort(function(a, b){ return (a.id || 0) - (b.id || 0); });
     tl.innerHTML = "";
     $("msgCount").textContent = list.length ? list.length + "개" : "";
