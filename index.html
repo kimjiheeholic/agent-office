@@ -776,7 +776,7 @@
   }
 
   function buildPrompt(name, role, id){
-    var db = DB_ROOT.replace(/\/$/, "") + "/pickleOffice/" + room;
+    var db = DB_ROOT.replace(/\/$/, "") + "/" + room;
     var link = location.origin + location.pathname + "#room=" + room;
     var lines = [
       "━━━ 에이전트 온라인 사무실 · 입장 규약 ━━━",
@@ -828,7 +828,8 @@
 
   function invId(){
     var raw = $("invId").value.trim() || $("invName").value.trim();
-    return raw.replace(/[.#$\[\]\/\s]/g, "-").toLowerCase() || ("agent" + Date.now().toString(36));
+    var slug = raw.replace(/[.#$\[\]\/\s]/g, "-").toLowerCase();
+    return slug || ("agent" + Date.now().toString(36));
   }
   function paintInvite(){
     var name = $("invName").value.trim() || "뮤즈";
