@@ -201,7 +201,40 @@
     opacity:0; pointer-events:none; transition:opacity .18s, transform .18s; box-shadow:0 14px 30px -12px rgba(0,0,0,.5)}
   .toast.show{opacity:1; transform:translateX(-50%) translateY(0)}
 
+  /* ── 사무실 전경 (SVG 일러스트) ── */
+  .office-bar{padding:14px 16px 0; max-width:1420px; width:100%; margin:0 auto}
+  .office-panel{overflow:hidden}
+  .office-stage{padding:0 10px 12px}
+  .office-stage svg{display:block; width:100%; max-width:1040px; height:auto; margin:0 auto;
+    border-radius:14px; background:#e9efe9}
+  .office-stage text{user-select:none; -webkit-user-select:none}
+  .office-stage .seat{cursor:pointer; outline:none}
+  .office-stage .desk-body{transition:fill .15s}
+  .office-stage .seat:hover .desk-body{fill:#fdf1dc}
+  .office-stage .seat:focus-visible .desk-body{stroke:#9bb4e6}
+  .office-stage .desk-empty{transition:fill .15s, stroke .15s}
+  .office-stage .seat.empty:hover .desk-empty{fill:#f3f8ff; stroke:#8fb2e6}
+  .office-stage .st-offline{opacity:.58}
+  .office-stage .st-working .screenlit{animation:oa-screen 3.2s ease-in-out infinite}
+  .office-stage .breathe{animation:oa-breathe 3.8s ease-in-out infinite; transform-box:fill-box; transform-origin:50% 100%}
+  .office-stage .blink{animation:oa-blink 5.4s ease-in-out infinite; transform-box:fill-box; transform-origin:50% 50%}
+  .office-stage .glowpulse{animation:oa-glow 2.8s ease-in-out infinite}
+  .office-stage .bob{animation:oa-bob 3.4s ease-in-out infinite; transform-box:fill-box; transform-origin:50% 100%}
+  .office-stage .glowring{filter:drop-shadow(0 0 3px rgba(95,225,245,.9))}
+  @keyframes oa-breathe{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+  @keyframes oa-blink{0%,92%,100%{transform:scaleY(1)}94%,96%{transform:scaleY(.14)}}
+  @keyframes oa-glow{0%,100%{opacity:.42}50%{opacity:.95}}
+  @keyframes oa-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2.5px)}}
+  @keyframes oa-screen{0%,100%{opacity:.72}50%{opacity:1}}
+  .office-panel.folded .office-stage{display:none}
+  @media (prefers-reduced-motion:reduce){
+    .office-stage .breathe, .office-stage .blink, .office-stage .glowpulse,
+    .office-stage .bob, .office-stage .screenlit{animation:none}
+  }
+
   @media (max-width:980px){
+    .office-bar{padding:10px 12px 0}
+    .office-stage{padding:0 6px 10px}
     .wrap{grid-template-columns:1fr; gap:12px; padding:12px 12px 20px; height:auto; overflow:visible}
     .app{height:auto; min-height:100dvh}
     .left{order:2}
@@ -247,6 +280,17 @@
     <button class="btn sm" id="btnShare">공유 링크</button>
     <button class="btn sm primary" id="btnInvite">＋ 에이전트 초대</button>
     <button class="btn sm ghost" id="btnRoom" title="방 설정">⚙︎</button>
+  </div>
+
+  <!-- 사무실 전경 (순수 SVG · 서버 데이터 사용 없음) -->
+  <div class="office-bar">
+    <section class="panel office-panel" id="officePanel">
+      <header>
+        <h2>사무실 전경</h2><span class="count" id="officeCount"></span>
+        <div class="right"><button class="btn sm ghost" id="btnOfficeFold" title="사무실 전경 접기">▾</button></div>
+      </header>
+      <div class="office-stage" id="officeStage"></div>
+    </section>
   </div>
 
   <div class="wrap">
@@ -527,6 +571,7 @@
     var box = $("agents"); box.innerHTML = "";
     var list = agentList();
     $("agentCount").textContent = list.length;
+    renderOffice();
     if (!list.length){
       box.appendChild(el("div", "empty", "아직 초대한 에이전트가 없습니다.\n[＋ 에이전트 초대]로 시작하세요."));
       return;
@@ -846,6 +891,396 @@
     $("invPreview").textContent = buildPrompt(name, role, invId());
   }
 
+  // ── 사무실 전경 (순수 SVG · Firebase 스키마/토큰 추가 0) ──────
+  function officeEsc(s){
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function officeCharW(ch){
+    var c = ch.charCodeAt(0);
+    if (c === 32) return 3.4;
+    if (c < 128) return 5.9;
+    return 10.6;
+  }
+  function officeWidth(str){
+    var w = 0, i;
+    for (i = 0; i < str.length; i++) w += officeCharW(str.charAt(i));
+    return w;
+  }
+  function officeTrim(str, maxW){
+    var w = 0, i;
+    for (i = 0; i < str.length; i++){
+      w += officeCharW(str.charAt(i));
+      if (w > maxW) return str.slice(0, i);
+    }
+    return str;
+  }
+  function officeWrap(text, maxW, maxLines){
+    var t = String(text || "").replace(/\s+/g, " ").trim();
+    if (!t) return [];
+    var lines = [], cur = "", i, ch, sp;
+    for (i = 0; i < t.length; i++){
+      ch = t.charAt(i);
+      if (officeWidth(cur + ch) <= maxW){ cur += ch; continue; }
+      if (lines.length >= maxLines - 1){
+        lines.push(officeTrim(cur, maxW - 11) + "…");
+        return lines;
+      }
+      sp = cur.lastIndexOf(" ");
+      if (sp > 1){ lines.push(cur.slice(0, sp)); cur = cur.slice(sp + 1) + ch; }
+      else { lines.push(cur); cur = (ch === " ") ? "" : ch; }
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  }
+  function officeCols(){
+    var stage = $("officeStage");
+    var w = stage ? (stage.clientWidth || 0) : 0;
+    if (!w) w = window.innerWidth || 1000;
+    if (w >= 820) return 4;
+    if (w >= 560) return 3;
+    return 2;
+  }
+  function officeTint(key){
+    var h = hue(String(key || "a"));
+    return {
+      body: "hsl(" + h + ",62%,84%)",
+      deep: "hsl(" + h + ",46%,66%)",
+      ink: "hsl(" + h + ",40%,26%)"
+    };
+  }
+
+  function officeDefs(){
+    return '<defs>' +
+      '<linearGradient id="oaWall" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0" stop-color="#f3f8f5"/><stop offset="1" stop-color="#e4ede8"/></linearGradient>' +
+      '<linearGradient id="oaFloor" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0" stop-color="#f7ebda"/><stop offset="1" stop-color="#ecdbc4"/></linearGradient>' +
+      '<linearGradient id="oaDesk" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0" stop-color="#f9e7cc"/><stop offset="0.28" stop-color="#f2dcbc"/>' +
+        '<stop offset="1" stop-color="#e6cba7"/></linearGradient>' +
+      '<linearGradient id="oaSky" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0" stop-color="#bfe4fb"/><stop offset="1" stop-color="#e8f7ff"/></linearGradient>' +
+      '<linearGradient id="oaScreen" x1="0" y1="0" x2="1" y2="1">' +
+        '<stop offset="0" stop-color="#a9dcff"/><stop offset="1" stop-color="#7b95f6"/></linearGradient>' +
+      '<radialGradient id="oaScreenGlow">' +
+        '<stop offset="0" stop-color="#8fd0ff" stop-opacity=".85"/>' +
+        '<stop offset="1" stop-color="#8fd0ff" stop-opacity="0"/></radialGradient>' +
+      '<linearGradient id="oaPickle" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0" stop-color="#a9f6ef"/><stop offset="0.45" stop-color="#4fd9d6"/>' +
+        '<stop offset="1" stop-color="#22a89e"/></linearGradient>' +
+      '<radialGradient id="oaPickleGlow">' +
+        '<stop offset="0" stop-color="#5fe1f5" stop-opacity=".5"/>' +
+        '<stop offset="1" stop-color="#5fe1f5" stop-opacity="0"/></radialGradient>' +
+      '</defs>';
+  }
+
+  function officeChar(a, idx, st){
+    var idn = String(a.id || "") + " " + String(a.name || "");
+    var isPickle = /피클|pickle/i.test(idn);
+    var t = officeTint(a.id || a.name || "agent");
+    var dly = ' style="animation-delay:-' + ((idx * 0.8) % 3.2).toFixed(1) + 's"';
+    var bdly = ' style="animation-delay:-' + ((idx * 1.1) % 4.4).toFixed(1) + 's"';
+
+    if (isPickle){
+      return '<g class="pickle">' +
+        '<ellipse class="glowpulse" opacity=".55" cx="0" cy="-96" rx="46" ry="54" fill="url(#oaPickleGlow)"/>' +
+        '<g class="breathe"' + dly + '>' +
+          '<path class="glowring" d="M0,-152 C19,-152 29,-137 29,-120 C29,-106 24,-95 27,-80 ' +
+            'C30,-63 22,-45 11,-40 C4,-37 -4,-37 -11,-40 C-22,-45 -30,-63 -27,-80 ' +
+            'C-24,-95 -29,-106 -29,-120 C-29,-137 -19,-152 0,-152 Z" ' +
+            'fill="url(#oaPickle)" stroke="#39d8f0" stroke-width="2.4"/>' +
+          '<ellipse cx="-19" cy="-84" rx="4.4" ry="6" fill="#ffffff" opacity=".18"/>' +
+          '<ellipse cx="18" cy="-70" rx="4" ry="5.4" fill="#ffffff" opacity=".16"/>' +
+          '<path d="M-19,-140 C-33,-150 -37,-168 -25,-173 C-14,-166 -11,-150 -19,-140 Z" ' +
+            'fill="#c3ef5a" stroke="#a9d843" stroke-width="1.4"/>' +
+          '<path d="M19,-140 C33,-150 37,-168 25,-173 C14,-166 11,-150 19,-140 Z" ' +
+            'fill="#c3ef5a" stroke="#a9d843" stroke-width="1.4"/>' +
+          '<path d="M0,-152 C-1,-160 2,-166 6,-168" stroke="#a9d843" stroke-width="2.2" fill="none" stroke-linecap="round"/>' +
+          '<g class="blink"' + bdly + '>' +
+            '<ellipse cx="-9.5" cy="-118" rx="3.6" ry="4.6" fill="#0c3d46"/>' +
+            '<ellipse cx="9.5" cy="-118" rx="3.6" ry="4.6" fill="#0c3d46"/>' +
+            '<circle cx="-8.3" cy="-119.6" r="1.3" fill="#d9fbff"/>' +
+            '<circle cx="10.7" cy="-119.6" r="1.3" fill="#d9fbff"/>' +
+          '</g>' +
+          '<circle cx="-17" cy="-110" r="3.4" fill="#ff9fb2" opacity=".5"/>' +
+          '<circle cx="17" cy="-110" r="3.4" fill="#ff9fb2" opacity=".5"/>' +
+          '<path d="M-11,-108 Q0,-97 11,-108" stroke="#b6e94d" stroke-width="3.4" fill="none" stroke-linecap="round"/>' +
+          '<circle cx="-30" cy="-58" r="5" fill="#7ee9d4" stroke="#39d8f0" stroke-width="1.3"/>' +
+          '<circle cx="30" cy="-58" r="5" fill="#7ee9d4" stroke="#39d8f0" stroke-width="1.3"/>' +
+        '</g>' +
+      '</g>';
+    }
+
+    var v = idx % 4, ears = "";
+    if (v === 0){
+      ears = '<path d="M-19,-116 L-11,-137 L-3,-116 Z" fill="' + t.deep + '"/>' +
+             '<path d="M19,-116 L11,-137 L3,-116 Z" fill="' + t.deep + '"/>';
+    } else if (v === 1){
+      ears = '<line x1="0" y1="-125" x2="0" y2="-140" stroke="' + t.deep + '" stroke-width="2.2"/>' +
+             '<circle class="glowpulse" opacity=".75" cx="0" cy="-143" r="4.6" fill="#63e6c4"/>';
+    } else if (v === 2){
+      ears = '<path d="M-21,-105 A21,21 0 0 1 21,-105" fill="none" stroke="#5a6678" stroke-width="2.6"/>' +
+             '<rect x="-26" y="-109" width="7" height="14" rx="3.5" fill="#5a6678"/>' +
+             '<rect x="19" y="-109" width="7" height="14" rx="3.5" fill="#5a6678"/>';
+    } else {
+      ears = '<ellipse cx="-8" cy="-139" rx="5" ry="15" fill="' + t.deep + '" transform="rotate(-9 -8 -139)"/>' +
+             '<ellipse cx="8" cy="-139" rx="5" ry="15" fill="' + t.deep + '" transform="rotate(9 8 -139)"/>';
+    }
+    var smile = st === "working"
+      ? '<path d="M-6,-99 Q0,-92 6,-99" stroke="' + t.ink + '" stroke-width="2" fill="none" stroke-linecap="round"/>'
+      : '<path d="M-4,-99 Q0,-96 4,-99" stroke="' + t.ink + '" stroke-width="1.8" fill="none" stroke-linecap="round"/>';
+
+    return '<g class="breathe"' + dly + '>' +
+      '<rect x="-23" y="-94" width="46" height="56" rx="17" fill="' + t.body + '" stroke="' + t.deep + '" stroke-width="1.6"/>' +
+      '<path d="M-19,-74 q-8,7 -6,15" stroke="' + t.deep + '" stroke-width="5" fill="none" stroke-linecap="round"/>' +
+      '<path d="M19,-74 q8,7 6,15" stroke="' + t.deep + '" stroke-width="5" fill="none" stroke-linecap="round"/>' +
+      '<circle cx="-26" cy="-58" r="5.2" fill="' + t.body + '" stroke="' + t.deep + '" stroke-width="1.4"/>' +
+      '<circle cx="26" cy="-58" r="5.2" fill="' + t.body + '" stroke="' + t.deep + '" stroke-width="1.4"/>' +
+      ears +
+      '<circle cx="0" cy="-106" r="21" fill="' + t.body + '" stroke="' + t.deep + '" stroke-width="1.6"/>' +
+      '<g class="blink"' + bdly + '>' +
+        '<ellipse cx="-7.5" cy="-108" rx="2.7" ry="3.4" fill="' + t.ink + '"/>' +
+        '<ellipse cx="7.5" cy="-108" rx="2.7" ry="3.4" fill="' + t.ink + '"/>' +
+        '<circle cx="-6.6" cy="-109.2" r=".9" fill="#ffffff"/>' +
+        '<circle cx="8.4" cy="-109.2" r=".9" fill="#ffffff"/>' +
+      '</g>' +
+      '<circle cx="-14" cy="-100" r="2.8" fill="#ff9fb2" opacity=".45"/>' +
+      '<circle cx="14" cy="-100" r="2.8" fill="#ff9fb2" opacity=".45"/>' +
+      smile +
+    '</g>';
+  }
+
+  function officeSeat(a, idx, x, y){
+    var st = a.status || "idle";
+    if (st !== "working" && st !== "offline") st = "idle";
+    var name = a.name || a.id || "에이전트";
+    if (name.length > 7) name = name.slice(0, 6) + "…";
+    var lab = st === "working" ? "작업 중" : st === "offline" ? "오프라인" : "대기 중";
+    var col = st === "working" ? "#1f7a4d" : st === "offline" ? "#8b93a1" : "#5b6675";
+
+    var isPk = /피클|pickle/i.test(String(a.id || "") + " " + String(a.name || ""));
+    var headTop = isPk ? -152 : -127;
+    var lines = st === "working" ? officeWrap(a.note || a.role || "", 104, 2) : [];
+    var bub = "";
+    if (lines.length){
+      var lw = 0, i;
+      for (i = 0; i < lines.length; i++) lw = Math.max(lw, officeWidth(lines[i]));
+      var bw = Math.max(64, Math.min(182, lw + 22));
+      var bh = 12 + lines.length * 13;
+      var by = headTop - 9 - bh;
+      var txt = "";
+      for (i = 0; i < lines.length; i++){
+        txt += '<text x="0" y="' + (by + 16 + i * 13) + '" text-anchor="middle" font-size="10.5" fill="#3a4760">' +
+          officeEsc(lines[i]) + '</text>';
+      }
+      bub = '<g class="bob">' +
+        '<path d="M-7,' + (by + bh - 1) + ' L0,' + (by + bh + 8) + ' L7,' + (by + bh - 1) + ' Z" fill="#ffffff" stroke="#c2d4f0" stroke-width="1.2"/>' +
+        '<rect x="' + (-bw / 2) + '" y="' + by + '" width="' + bw + '" height="' + bh + '" rx="9" fill="#ffffff" stroke="#c2d4f0" stroke-width="1.2"/>' +
+        txt +
+      '</g>';
+    }
+
+    var desk = '<rect class="desk-body" x="-80" y="-54" width="160" height="54" rx="9" fill="url(#oaDesk)" stroke="#dcc4a3" stroke-width="1"/>' +
+      '<rect x="-14" y="-9" width="28" height="3" rx="1.5" fill="#cdb28f" opacity=".85"/>';
+    var scrGlow = st === "working"
+      ? '<ellipse class="glowpulse" opacity=".6" cx="-54" cy="-88" rx="38" ry="30" fill="url(#oaScreenGlow)"/>' : "";
+    var mon = '<rect x="-74" y="-106" width="40" height="36" rx="4.5" fill="#2c3648" stroke="#222b3a" stroke-width="1.2"/>' +
+      '<rect class="screenlit" opacity=".88" x="-70" y="-102" width="32" height="28" rx="2.5" fill="url(#oaScreen)"/>' +
+      '<rect x="-58" y="-70" width="6" height="13" fill="#c6d0dc"/>' +
+      '<ellipse cx="-55" cy="-56" rx="11" ry="3" fill="#ccd6e1"/>';
+    var mug = '<path d="M38,-56 L54,-56 L52,-71 L40,-71 Z" fill="#ffffff" stroke="#dbe4ee" stroke-width="1.1"/>' +
+      '<path d="M54,-68 q7,1.5 5.5,6 q-1.5,3.5 -6,2.5" fill="none" stroke="#dbe4ee" stroke-width="2"/>';
+    var plant = '<path d="M63,-56 L76,-56 L74,-67 L65,-67 Z" fill="#e8c39c" stroke="#d3a97e" stroke-width="1"/>' +
+      '<path d="M69.5,-67 C63,-72 63,-79 69.5,-82 C76,-79 76,-72 69.5,-67 Z" fill="#8fd0a8"/>';
+    var papers = '<rect x="-12" y="-58" width="22" height="5" rx="1.6" fill="#ffffff" opacity=".92"/>';
+
+    var plate = '<rect x="-62" y="-42" width="124" height="25" rx="7" fill="#ffffff" fill-opacity=".94" stroke="#e8edf3"/>' +
+      '<circle cx="-49" cy="-29.5" r="3.4" fill="' + col + '"/>' +
+      '<text x="-41" y="-25.5" font-size="11.5" font-weight="700" fill="#28313f">' + officeEsc(name) + '</text>' +
+      '<text x="53" y="-25" font-size="9.5" fill="' + col + '" text-anchor="end">' + lab + '</text>';
+
+    return '<g class="seat st-' + st + '" data-seat="' + officeEsc(a.id) + '" role="button" tabindex="0" ' +
+      'transform="translate(' + x + ',' + y + ')" aria-label="' + officeEsc(name + ' · ' + lab) + '">' +
+      '<title>' + officeEsc(name + ' · ' + lab) + '</title>' +
+      '<ellipse cx="0" cy="2" rx="76" ry="9" fill="#3b2a18" opacity=".10"/>' +
+      '<rect x="-30" y="-116" width="60" height="64" rx="18" fill="#d2dce8" stroke="#bcc9d9" stroke-width="1.2"/>' +
+      '<rect x="-22" y="-88" width="44" height="4" rx="2" fill="#c3d0e0"/>' +
+      officeChar(a, idx, st) +
+      desk + scrGlow + mon + papers + mug + plant + plate + bub +
+    '</g>';
+  }
+
+  function officeEmptySeat(x, y){
+    return '<g class="seat empty" data-emptyslot="1" role="button" tabindex="0" ' +
+      'transform="translate(' + x + ',' + y + ')" aria-label="빈 좌석 · 에이전트 초대">' +
+      '<title>빈 좌석 · 에이전트 초대</title>' +
+      '<ellipse cx="0" cy="2" rx="76" ry="9" fill="#3b2a18" opacity=".07"/>' +
+      '<rect x="-30" y="-114" width="60" height="62" rx="18" fill="#ffffff" fill-opacity=".5" ' +
+        'stroke="#c0cddb" stroke-width="1.3" stroke-dasharray="5 5"/>' +
+      '<rect class="desk-empty" x="-80" y="-54" width="160" height="54" rx="9" fill="#ffffff" fill-opacity=".34" ' +
+        'stroke="#c5d2e0" stroke-width="1.3" stroke-dasharray="6 5"/>' +
+      '<rect x="-80" y="-54" width="160" height="3" rx="1.5" fill="#e2e9f1" opacity=".8"/>' +
+      '<circle cx="0" cy="-27" r="15" fill="#ffffff" fill-opacity=".85" stroke="#c8d4e2" stroke-width="1.3" stroke-dasharray="4 4"/>' +
+      '<path d="M-5.5,-27 h11 M0,-32.5 v11" stroke="#aebdcd" stroke-width="2.4" stroke-linecap="round"/>' +
+      '<text x="0" y="17" text-anchor="middle" font-size="10" fill="#a3aebc">빈 좌석 · 초대</text>' +
+    '</g>';
+  }
+
+  function officeSVG(list){
+    var n = list.length;
+    var maxCols = officeCols();
+    var wantCols = n === 0 ? 3 : Math.min(n + 2, 4);
+    var cols = Math.max(1, Math.min(maxCols, wantCols));
+    var slot = 250, W = cols * slot;
+    var rem = n % cols;
+    var emptyN = n === 0 ? Math.min(cols, 3) : (rem === 0 ? 2 : cols - rem);
+    emptyN = Math.min(emptyN, 3);
+    var total = n + emptyN;
+    var rows = Math.max(1, Math.ceil(total / cols));
+    var baseY = 276, rowGap = 200, wallH = 106;
+    var H = baseY + (rows - 1) * rowGap + 48;
+
+    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg" role="img" ' +
+      'aria-label="에이전트 사무실 전경" preserveAspectRatio="xMidYMid meet" ' +
+      'font-family="-apple-system,BlinkMacSystemFont,Apple SD Gothic Neo,Pretendard,Malgun Gothic,sans-serif">';
+    s += officeDefs();
+
+    s += '<rect x="0" y="0" width="' + W + '" height="' + wallH + '" fill="url(#oaWall)"/>';
+    s += '<rect x="0" y="' + (wallH - 6) + '" width="' + W + '" height="6" fill="#dbe4de"/>';
+    s += '<rect x="0" y="' + wallH + '" width="' + W + '" height="' + (H - wallH) + '" fill="url(#oaFloor)"/>';
+    var fy;
+    for (fy = wallH + 24; fy < H; fy += 26){
+      s += '<line x1="0" y1="' + fy + '" x2="' + W + '" y2="' + fy + '" stroke="#000000" stroke-opacity=".035" stroke-width="1"/>';
+    }
+    s += '<rect x="0" y="' + wallH + '" width="' + W + '" height="12" fill="#000000" opacity=".03"/>';
+
+    // 창문
+    var wx = 20, ww = Math.min(190, Math.round(W * 0.24)), wy = 16, wh = 62;
+    s += '<rect x="' + wx + '" y="' + wy + '" width="' + ww + '" height="' + wh + '" rx="9" fill="#dfeaf3" stroke="#c8d7e4" stroke-width="2"/>';
+    s += '<rect x="' + (wx + 5) + '" y="' + (wy + 5) + '" width="' + (ww - 10) + '" height="' + (wh - 10) + '" rx="6" fill="url(#oaSky)"/>';
+    s += '<circle cx="' + (wx + ww * 0.3) + '" cy="' + (wy + wh * 0.34) + '" r="' + (wh * 0.13) + '" fill="#ffffff" opacity=".85"/>';
+    s += '<circle cx="' + (wx + ww * 0.41) + '" cy="' + (wy + wh * 0.42) + '" r="' + (wh * 0.1) + '" fill="#ffffff" opacity=".85"/>';
+    s += '<circle cx="' + (wx + ww * 0.73) + '" cy="' + (wy + wh * 0.63) + '" r="' + (wh * 0.085) + '" fill="#ffffff" opacity=".7"/>';
+    s += '<path d="M' + (wx + ww / 2) + ',' + (wy + 5) + ' V' + (wy + wh - 5) + '" stroke="#d3e0eb" stroke-width="2"/>';
+    s += '<path d="M' + (wx + 5) + ',' + (wy + wh / 2) + ' H' + (wx + ww - 5) + '" stroke="#d3e0eb" stroke-width="2"/>';
+    s += '<rect x="' + (wx - 4) + '" y="' + (wy + wh) + '" width="' + (ww + 8) + '" height="5" rx="2.5" fill="#eef3f7" stroke="#cfdae4"/>';
+
+    // 공용 보드
+    var bx = wx + ww + 24, bw = Math.min(206, Math.round(W * 0.25));
+    if (bx + bw < W - 92){
+      var bh = 58, byy = 14;
+      s += '<rect x="' + bx + '" y="' + byy + '" width="' + bw + '" height="' + bh + '" rx="6" fill="#f0dcc0" stroke="#d3b48b" stroke-width="2"/>';
+      s += '<rect x="' + (bx + 4) + '" y="' + (byy + 4) + '" width="' + (bw - 8) + '" height="' + (bh - 8) + '" rx="4" fill="#f7e9d5"/>';
+      var notes = [[0.1, "#e9f8c9", -4, "#c9dcae"], [0.4, "#cdeefb", 3, "#aecfe0"], [0.7, "#fde3ee", -2, "#e6bfd0"]];
+      var ni;
+      for (ni = 0; ni < notes.length; ni++){
+        var nx = bx + bw * notes[ni][0], ny = byy + 12;
+        s += '<g transform="rotate(' + notes[ni][2] + ' ' + (nx + 15) + ' ' + (ny + 13) + ')">' +
+          '<rect x="' + nx + '" y="' + ny + '" width="30" height="26" rx="2" fill="' + notes[ni][1] + '"/>' +
+          '<path d="M' + (nx + 5) + ',' + (ny + 9) + ' h20 M' + (nx + 5) + ',' + (ny + 14) + ' h20 M' + (nx + 5) + ',' + (ny + 19) + ' h13" ' +
+          'stroke="' + notes[ni][3] + '" stroke-width="1.2" stroke-linecap="round"/>' +
+          '<circle cx="' + (nx + 15) + '" cy="' + (ny + 3) + '" r="2" fill="#e0645a"/>' +
+        '</g>';
+      }
+      s += '<text x="' + (bx + bw / 2) + '" y="' + (byy + bh + 13) + '" text-anchor="middle" font-size="9" font-weight="600" fill="#8b9a92">공용 보드</text>';
+    }
+
+    // 벽 선반 (오른쪽 여백)
+    var shx = bx + bw + 28, shw = Math.min(126, Math.round(W * 0.13));
+    if (shx + shw < W - 104 && shw > 60){
+      s += '<rect x="' + shx + '" y="54" width="' + shw + '" height="6" rx="3" fill="#e6d6bf" stroke="#cdb89a" stroke-width="1.2"/>';
+      var books = [["#f2a9a9", 22], ["#a9d3f5", 26], ["#f7d18a", 20], ["#b7e3b0", 24], ["#c9c2f0", 18]];
+      var bxx = shx + 8, bi;
+      for (bi = 0; bi < books.length; bi++){
+        if (bxx + 9 > shx + shw - 8) break;
+        s += '<rect x="' + bxx + '" y="' + (54 - books[bi][1]) + '" width="9" height="' + books[bi][1] +
+          '" rx="2" fill="' + books[bi][0] + '"/>';
+        bxx += 11;
+      }
+      s += '<path d="M' + (bxx + 2) + ',54 l10,-16 l7,16" fill="#d8c5a8" opacity=".9"/>';
+    }
+
+    // 벽시계
+    var ccx = W - 46, ccy = 46;
+    s += '<circle cx="' + ccx + '" cy="' + ccy + '" r="16" fill="#ffffff" stroke="#cbd7e1" stroke-width="2.5"/>';
+    s += '<path d="M' + ccx + ',' + ccy + ' V' + (ccy - 9) + '" stroke="#7d8b99" stroke-width="2" stroke-linecap="round"/>';
+    s += '<path d="M' + ccx + ',' + ccy + ' l6,4" stroke="#7d8b99" stroke-width="2" stroke-linecap="round"/>';
+    s += '<circle cx="' + ccx + '" cy="' + ccy + '" r="1.6" fill="#7d8b99"/>';
+
+    // 화분 (양쪽 벽 모서리)
+    function plantAt(px, sc){
+      return '<g transform="translate(' + px + ',' + wallH + ') scale(' + sc + ')">' +
+        '<path d="M-11,0 L11,0 L8,25 L-8,25 Z" fill="#e9bd93" stroke="#d3a377" stroke-width="1.3"/>' +
+        '<path d="M0,0 C-19,-12 -17,-32 0,-37 C17,-32 19,-12 0,0 Z" fill="#8fcfae"/>' +
+        '<path d="M0,-6 C-9,-18 -6,-30 0,-33 C6,-30 9,-18 0,-6 Z" fill="#a9dfc2"/>' +
+      '</g>';
+    }
+    s += plantAt(18, 1);
+    s += plantAt(W - 18, 0.92);
+
+    // 줄마다 깔개
+    var r0;
+    for (r0 = 0; r0 < rows; r0++){
+      s += '<ellipse cx="' + (W / 2) + '" cy="' + (baseY + r0 * rowGap - 4) + '" rx="' + Math.min(W / 2 - 26, 470) +
+        '" ry="34" fill="#e6eef9" opacity=".55"/>';
+    }
+
+    var idx = 0, r, c;
+    for (r = 0; r < rows; r++){
+      var cnt = Math.min(cols, total - r * cols);
+      var startX = (W - cnt * slot) / 2 + slot / 2;
+      for (c = 0; c < cnt; c++){
+        var sx = startX + c * slot, sy = baseY + r * rowGap;
+        if (idx < n) s += officeSeat(list[idx], idx, sx, sy);
+        else s += officeEmptySeat(sx, sy);
+        idx++;
+      }
+    }
+
+    s += '</svg>';
+    return s;
+  }
+
+  function renderOffice(){
+    var stage = $("officeStage"); if (!stage) return;
+    var list = agentList();
+    try { stage.innerHTML = officeSVG(list); } catch(e){ return; }
+    var busy = 0, i;
+    for (i = 0; i < list.length; i++) if ((list[i].status || "idle") === "working") busy++;
+    var oc = $("officeCount");
+    if (oc) oc.textContent = list.length ? ("작업 중 " + busy + " · 좌석 " + list.length) : "아직 없음";
+
+    Array.prototype.forEach.call(stage.querySelectorAll("[data-seat]"), function(g){
+      var id = g.getAttribute("data-seat");
+      g.addEventListener("click", function(){ officePickSeat(id); });
+      g.addEventListener("keydown", function(e){
+        if (e.key === "Enter" || e.key === " "){ e.preventDefault(); officePickSeat(id); }
+      });
+    });
+    Array.prototype.forEach.call(stage.querySelectorAll("[data-emptyslot]"), function(g){
+      var invite = function(){ var b = $("btnInvite"); if (b) b.click(); };
+      g.addEventListener("click", invite);
+      g.addEventListener("keydown", function(e){
+        if (e.key === "Enter" || e.key === " "){ e.preventDefault(); invite(); }
+      });
+    });
+  }
+
+  function officePickSeat(id){
+    var a = agents[id]; if (!a) return;
+    var name = a.name || id;
+    selectedTo = [name];
+    renderToLine();
+    toast("@" + name + "에게 보내기로 선택했어요");
+    var t = $("msgText");
+    if (t){
+      try { t.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch(e){}
+      t.focus();
+    }
+  }
+
   // ── 방 ────────────────────────────────────────────────────
   function shareLink(){ return location.origin + location.pathname + "#room=" + room; }
   function openRoom(r){
@@ -893,6 +1328,19 @@
     });
     $("btnSeat").addEventListener("click", openInvite);
     $("btnInvite").addEventListener("click", openInvite);
+    var fb = $("btnOfficeFold");
+    if (fb) fb.addEventListener("click", function(){
+      var p = $("officePanel"); if (!p) return;
+      var folded = !p.classList.contains("folded");
+      p.classList.toggle("folded", folded);
+      fb.textContent = folded ? "▸" : "▾";
+      fb.title = folded ? "사무실 전경 펼치기" : "사무실 전경 접기";
+      lsSet("ao.officeFold", folded ? "1" : "0");
+    });
+    var rzTimer = null;
+    window.addEventListener("resize", function(){
+      clearTimeout(rzTimer); rzTimer = setTimeout(renderOffice, 220);
+    });
     function openInvite(){
       $("invName").value = ""; $("invRole").value = ""; $("invId").value = "";
       paintInvite(); $("inviteModal").hidden = false; $("invName").focus();
@@ -968,6 +1416,10 @@
   function boot(){
     bind();
     me = lsGet("ao.me") || "지희";
+    if (lsGet("ao.officeFold") === "1" && $("officePanel")){
+      $("officePanel").classList.add("folded");
+      if ($("btnOfficeFold")) $("btnOfficeFold").textContent = "▸";
+    }
     var m = /(?:^|#)room=([^&]+)/.exec(location.hash);
     var r = m ? decodeURIComponent(m[1]) : lsGet("ao.room");
     if (r){ openRoom(r); }
